@@ -126,19 +126,55 @@ void publish_iq_diagnostics(PendingCsv* power_csv, PendingCsv* spectrum_csv) {
     }
 }
 
+namespace {
+const char* spacing_status_name(FrameSpacingStatus status) {
+    switch (status) {
+    case FrameSpacingStatus::FIRST_CANDIDATE:
+        return "FIRST_CANDIDATE";
+    case FrameSpacingStatus::MATCH:
+        return "MATCH";
+    case FrameSpacingStatus::MISMATCH:
+        return "MISMATCH";
+    }
+    return "UNKNOWN";
+}
+
+const char* validator_state_name(ValidatorState state) {
+    switch (state) {
+    case ValidatorState::SEARCHING:
+        return "SEARCHING";
+    case ValidatorState::CONFIRMING:
+        return "CONFIRMING";
+    case ValidatorState::TRACKING:
+        return "TRACKING";
+    }
+    return "UNKNOWN";
+}
+} // namespace
+
 void print_iq_summary(std::ostream& output, const IqSummary& summary) {
     output << "Complex samples: " << summary.num_complex_samples << '\n'
            << "Duration: " << std::fixed << std::setprecision(3) << summary.duration_seconds
            << " s\n";
     if (!summary.null_symbols.empty()) {
         output << "Null symbol candidates: " << summary.null_symbols.size() << '\n'
-               << "start_sample,end_sample,duration_samples,spacing_samples\n";
+               << "start_sample,end_sample,duration_samples,spacing_samples,spacing_status,state,"
+                  "consecutive_matches\n";
         std::optional<std::uint64_t> previous_start;
-        for (const auto& interval : summary.null_symbols) {
+        for (std::size_t i = 0; i < summary.null_symbols.size(); ++i) {
+            const auto& interval = summary.null_symbols[i];
             output << interval.start << ',' << interval.end << ',' << interval.end - interval.start
                    << ',';
             if (previous_start) {
                 output << interval.start - *previous_start;
+            }
+            if (i < summary.period_results.size()) {
+                const auto& result = summary.period_results[i];
+                output << ',' << spacing_status_name(result.spacing_status) << ','
+                       << validator_state_name(result.state) << ',' << result.consecutive_matches;
+            } else {
+                // Manually assembled summaries may contain only raw null candidates.
+                output << ",,,";
             }
             output << '\n';
             previous_start = interval.start;

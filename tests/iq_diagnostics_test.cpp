@@ -342,9 +342,10 @@ TEST_CASE("IQ summary prints candidate indices durations and start spacing", "[i
     dab::print_iq_summary(output, summary);
     CHECK(output.str() == "Complex samples: 4295167000\nDuration: 2097.249 s\n"
                           "Null symbol candidates: 2\n"
-                          "start_sample,end_sample,duration_samples,spacing_samples\n"
-                          "4294967296,4294969952,2656,\n"
-                          "4295163904,4295166554,2650,196608\n");
+                          "start_sample,end_sample,duration_samples,spacing_samples,spacing_status,"
+                          "state,consecutive_matches\n"
+                          "4294967296,4294969952,2656,,,,\n"
+                          "4295163904,4295166554,2650,196608,,,\n");
 }
 
 TEST_CASE("offline summary does not require diagnostics", "[iq]") {
@@ -493,7 +494,8 @@ TEST_CASE("offline null spacing output agrees with the detected summary",
     REQUIRE(static_cast<bool>(std::getline(lines, line)));
     CHECK(line == "Null symbol candidates: 6");
     REQUIRE(static_cast<bool>(std::getline(lines, line)));
-    CHECK(line == "start_sample,end_sample,duration_samples,spacing_samples");
+    CHECK(line == "start_sample,end_sample,duration_samples,spacing_samples,spacing_status,state,"
+                  "consecutive_matches");
     for (std::size_t i = 0; i < starts.size(); ++i) {
         REQUIRE(static_cast<bool>(std::getline(lines, line)));
         const auto& interval = summary.null_symbols[i];
@@ -502,11 +504,33 @@ TEST_CASE("offline null spacing output agrees with the detected summary",
         CHECK(result.candidate.end == interval.end);
         const auto expected = std::to_string(interval.start) + "," + std::to_string(interval.end) +
                               "," + std::to_string(interval.end - interval.start) + "," +
-                              (i == 0 ? "" : "24576");
+                              (i == 0 ? "" : "24576") + "," +
+                              (i == 0 ? "FIRST_CANDIDATE" : "MATCH") + "," +
+                              (i == 5 ? "TRACKING" : "CONFIRMING") + "," + std::to_string(i);
         CHECK(line == expected);
         if (i > 0) {
             CHECK(result.spacing_samples == 24576);
         }
     }
     CHECK_FALSE(std::getline(lines, line));
+}
+
+TEST_CASE("periodicity output shows mismatch and acquisition states", "[iq]") {
+    dab::IqSummary summary{};
+    summary.null_symbols = {{0, 10}, {100, 110}, {250, 260}, {350, 360}};
+    summary.period_results = {
+        {{0, 10}, {}, dab::FrameSpacingStatus::FIRST_CANDIDATE, dab::ValidatorState::SEARCHING, 0},
+        {{100, 110}, 100, dab::FrameSpacingStatus::MATCH, dab::ValidatorState::TRACKING, 5},
+        {{250, 260}, 150, dab::FrameSpacingStatus::MISMATCH, dab::ValidatorState::CONFIRMING, 0},
+        {{350, 360}, 100, dab::FrameSpacingStatus::MATCH, dab::ValidatorState::CONFIRMING, 1}};
+    std::ostringstream output;
+    dab::print_iq_summary(output, summary);
+    CHECK(output.str() ==
+          "Complex samples: 0\nDuration: 0.000 s\nNull symbol candidates: 4\n"
+          "start_sample,end_sample,duration_samples,spacing_samples,spacing_status,state,"
+          "consecutive_matches\n"
+          "0,10,10,,FIRST_CANDIDATE,SEARCHING,0\n"
+          "100,110,10,100,MATCH,TRACKING,5\n"
+          "250,260,10,150,MISMATCH,CONFIRMING,0\n"
+          "350,360,10,100,MATCH,CONFIRMING,1\n");
 }

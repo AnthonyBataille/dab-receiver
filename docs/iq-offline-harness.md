@@ -51,6 +51,13 @@ per second. The local reference recording shown above is 10 seconds at
 Power uses normalized sample units, not calibrated RF power. The spectrum plot
 shows power in dB relative to unity.
 
+Null-candidate rows also report `spacing_status` (`FIRST_CANDIDATE`, `MATCH`, or
+`MISMATCH`), validator `state` (`SEARCHING`, `CONFIRMING`, or `TRACKING`), and
+`consecutive_matches`. State and count describe the result after processing the
+candidate. Five matching spacings establish tracking with the default settings.
+The first spacing is empty; summaries without periodicity results leave the
+three validator fields empty. Tracking indicates tentative frame periodicity.
+
 ## Implementation details
 
 - **Reader:** `IqFileReader` converts bytes with `(byte - 128) / 128` into
