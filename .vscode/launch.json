@@ -43,7 +43,7 @@
       "id": "iqFile",
       "type": "promptString",
       "description": "IQ recording path",
-      "default": ".\\dab_11d_10s_u8.iq"
+      "default": ".\\dab_11d_10s_u8_g19_7.iq"
     },
     {
       "id": "sampleRate",

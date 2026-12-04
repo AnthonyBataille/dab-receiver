@@ -83,6 +83,21 @@ struct Fixture {
     }
 };
 
+// Synthetic 256 kS/s IQ: constant I = 0.5, Q = 0, interrupted by 332-sample nulls.
+std::vector<unsigned char> periodicity_iq(std::span<const std::size_t> null_starts) {
+    const auto samples = null_starts.empty() ? 4096 : null_starts.back() + 332 + 1024;
+    std::vector<unsigned char> bytes(2 * samples, 128);
+    for (std::size_t sample = 0; sample < samples; ++sample) {
+        bytes[2 * sample] = 192;
+    }
+    for (const auto start : null_starts) {
+        for (std::size_t sample = start; sample < start + 332; ++sample) {
+            bytes[2 * sample] = 128;
+        }
+    }
+    return bytes;
+}
+
 std::string read_text(const std::filesystem::path& path) {
     std::ifstream input(path);
     return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
@@ -327,9 +342,10 @@ TEST_CASE("IQ summary prints candidate indices durations and start spacing", "[i
     dab::print_iq_summary(output, summary);
     CHECK(output.str() == "Complex samples: 4295167000\nDuration: 2097.249 s\n"
                           "Null symbol candidates: 2\n"
-                          "start_sample,end_sample,duration_samples,spacing_samples\n"
-                          "4294967296,4294969952,2656,\n"
-                          "4295163904,4295166554,2650,196608\n");
+                          "start_sample,end_sample,duration_samples,spacing_samples,spacing_status,"
+                          "state,consecutive_matches\n"
+                          "4294967296,4294969952,2656,,,,\n"
+                          "4295163904,4295166554,2650,196608,,,\n");
 }
 
 TEST_CASE("offline summary does not require diagnostics", "[iq]") {
@@ -339,4 +355,182 @@ TEST_CASE("offline summary does not require diagnostics", "[iq]") {
     CHECK(summary.num_complex_samples == 3);
     CHECK(summary.duration_seconds == 1.5);
     CHECK(reader.read_next().empty());
+    CHECK(summary.period_results.empty());
+}
+
+TEST_CASE("offline runner validates null spacing across blocks at the input sample rate",
+          "[iq][frame-periodicity-validator]") {
+    // Hand-defined Mode I timing at two rates: 96 ms frames, 1.296875 ms nulls.
+    // Six nulls provide the five spacings required for acquisition.
+    for (const std::uint64_t sample_rate : {2'048'000ULL, 256'000ULL}) {
+        const std::size_t period = sample_rate == 2'048'000 ? 196608 : 24576;
+        const std::size_t null_length = sample_rate == 2'048'000 ? 2656 : 332;
+        const std::size_t first_null = 1024;
+        std::vector<unsigned char> bytes(2 * (first_null + 5 * period + null_length + 1024), 128);
+        for (std::size_t sample = 0; sample < bytes.size() / 2; ++sample) {
+            bytes[2 * sample] = 192;
+        }
+        for (std::size_t frame = 0; frame < 6; ++frame) {
+            const auto start = first_null + frame * period;
+            for (std::size_t sample = start; sample < start + null_length; ++sample) {
+                bytes[2 * sample] = 128;
+            }
+        }
+        const Fixture fixture(bytes);
+        // One sample per read and larger blocks must produce identical results.
+        std::vector<dab::FramePeriodicityResult> baseline;
+        for (const std::size_t capacity : {std::size_t{1}, std::size_t{4096}}) {
+            dab::IqFileReader reader(fixture.input, capacity);
+            const auto summary = dab::run_offline_iq(reader, sample_rate);
+            REQUIRE(summary.null_symbols.size() == 6);
+            REQUIRE(summary.period_results.size() == 6);
+            for (std::size_t i = 0; i < summary.period_results.size(); ++i) {
+                const auto& result = summary.period_results[i];
+                CHECK(result.candidate.start == summary.null_symbols[i].start);
+                CHECK(result.candidate.end == summary.null_symbols[i].end);
+                CHECK(result.consecutive_matches == i);
+                if (i == 0) {
+                    CHECK_FALSE(result.spacing_samples);
+                    CHECK(result.spacing_status == dab::FrameSpacingStatus::FIRST_CANDIDATE);
+                } else {
+                    CHECK(result.spacing_samples == period);
+                    CHECK(result.spacing_status == dab::FrameSpacingStatus::MATCH);
+                }
+                CHECK(result.state ==
+                      (i == 5 ? dab::ValidatorState::TRACKING : dab::ValidatorState::CONFIRMING));
+                if (!baseline.empty()) {
+                    CHECK(result.candidate.start == baseline[i].candidate.start);
+                    CHECK(result.candidate.end == baseline[i].candidate.end);
+                    CHECK(result.spacing_samples == baseline[i].spacing_samples);
+                    CHECK(result.state == baseline[i].state);
+                }
+            }
+            baseline = summary.period_results;
+        }
+    }
+}
+
+TEST_CASE("offline acquisition stays confirming with fewer than six nulls",
+          "[iq][frame-periodicity-validator]") {
+    const std::array<std::size_t, 5> starts{1024, 25600, 50176, 74752, 99328};
+    for (std::size_t count = 1; count <= starts.size(); ++count) {
+        CAPTURE(count);
+        const Fixture fixture(periodicity_iq(std::span(starts).first(count)));
+        dab::IqFileReader reader(fixture.input, 127);
+        const auto summary = dab::run_offline_iq(reader, 256000);
+        REQUIRE(summary.null_symbols.size() == count);
+        REQUIRE(summary.period_results.size() == count);
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& result = summary.period_results[i];
+            CHECK(result.state == dab::ValidatorState::CONFIRMING);
+            CHECK(result.consecutive_matches == i);
+            CHECK(result.spacing_status == (i == 0 ? dab::FrameSpacingStatus::FIRST_CANDIDATE
+                                                   : dab::FrameSpacingStatus::MATCH));
+        }
+    }
+}
+
+TEST_CASE("offline acquisition loses tracking on wrong spacing and reacquires",
+          "[iq][frame-periodicity-validator]") {
+    // Six regular nulls acquire; a 25076-sample gap exceeds the scaled tolerance.
+    // Five regular spacings after that observation must acquire again.
+    const std::array<std::size_t, 12> starts{1024,   25600,  50176,  74752,  99328,  123904,
+                                             148980, 173556, 198132, 222708, 247284, 271860};
+    const Fixture fixture(periodicity_iq(starts));
+    dab::IqFileReader reader(fixture.input, 127);
+    const auto summary = dab::run_offline_iq(reader, 256000);
+    REQUIRE(summary.null_symbols.size() == starts.size());
+    REQUIRE(summary.period_results.size() == starts.size());
+    CHECK(summary.period_results[5].state == dab::ValidatorState::TRACKING);
+    const auto& mismatch = summary.period_results[6];
+    CHECK(mismatch.spacing_samples == 25076);
+    CHECK(mismatch.spacing_status == dab::FrameSpacingStatus::MISMATCH);
+    CHECK(mismatch.consecutive_matches == 0);
+    CHECK(mismatch.state == dab::ValidatorState::CONFIRMING);
+    for (std::size_t i = 7; i < starts.size(); ++i) {
+        const auto& result = summary.period_results[i];
+        CHECK(result.spacing_samples == 24576);
+        CHECK(result.spacing_status == dab::FrameSpacingStatus::MATCH);
+        CHECK(result.consecutive_matches == i - 6);
+        CHECK(result.state ==
+              (i == 11 ? dab::ValidatorState::TRACKING : dab::ValidatorState::CONFIRMING));
+    }
+}
+
+TEST_CASE("offline constant power and zero input produce no periodicity results",
+          "[iq][frame-periodicity-validator]") {
+    auto bytes = periodicity_iq({});
+    SECTION("constant nonzero power") {}
+    SECTION("zero input") {
+        std::fill(bytes.begin(), bytes.end(), static_cast<unsigned char>(128));
+    }
+    const Fixture fixture(bytes);
+    dab::IqFileReader reader(fixture.input, 127);
+    const auto summary = dab::run_offline_iq(reader, 256000);
+    CHECK(summary.num_complex_samples == bytes.size() / 2);
+    CHECK(summary.null_symbols.empty());
+    CHECK(summary.period_results.empty());
+    std::ostringstream output;
+    dab::print_iq_summary(output, summary);
+    CHECK(output.str() == "Complex samples: 4096\nDuration: 0.016 s\n");
+}
+
+TEST_CASE("offline null spacing output agrees with the detected summary",
+          "[iq][frame-periodicity-validator]") {
+    const std::array<std::size_t, 6> starts{1024, 25600, 50176, 74752, 99328, 123904};
+    const Fixture fixture(periodicity_iq(starts));
+    dab::IqFileReader reader(fixture.input, 127);
+    const auto summary = dab::run_offline_iq(reader, 256000);
+    REQUIRE(summary.null_symbols.size() == starts.size());
+    REQUIRE(summary.period_results.size() == starts.size());
+    std::ostringstream output;
+    dab::print_iq_summary(output, summary);
+    std::istringstream lines(output.str());
+    std::string line;
+    REQUIRE(static_cast<bool>(std::getline(lines, line)));
+    CHECK(line == "Complex samples: 125260");
+    REQUIRE(static_cast<bool>(std::getline(lines, line)));
+    CHECK(line == "Duration: 0.489 s");
+    REQUIRE(static_cast<bool>(std::getline(lines, line)));
+    CHECK(line == "Null symbol candidates: 6");
+    REQUIRE(static_cast<bool>(std::getline(lines, line)));
+    CHECK(line == "start_sample,end_sample,duration_samples,spacing_samples,spacing_status,state,"
+                  "consecutive_matches");
+    for (std::size_t i = 0; i < starts.size(); ++i) {
+        REQUIRE(static_cast<bool>(std::getline(lines, line)));
+        const auto& interval = summary.null_symbols[i];
+        const auto& result = summary.period_results[i];
+        CHECK(result.candidate.start == interval.start);
+        CHECK(result.candidate.end == interval.end);
+        const auto expected = std::to_string(interval.start) + "," + std::to_string(interval.end) +
+                              "," + std::to_string(interval.end - interval.start) + "," +
+                              (i == 0 ? "" : "24576") + "," +
+                              (i == 0 ? "FIRST_CANDIDATE" : "MATCH") + "," +
+                              (i == 5 ? "TRACKING" : "CONFIRMING") + "," + std::to_string(i);
+        CHECK(line == expected);
+        if (i > 0) {
+            CHECK(result.spacing_samples == 24576);
+        }
+    }
+    CHECK_FALSE(std::getline(lines, line));
+}
+
+TEST_CASE("periodicity output shows mismatch and acquisition states", "[iq]") {
+    dab::IqSummary summary{};
+    summary.null_symbols = {{0, 10}, {100, 110}, {250, 260}, {350, 360}};
+    summary.period_results = {
+        {{0, 10}, {}, dab::FrameSpacingStatus::FIRST_CANDIDATE, dab::ValidatorState::SEARCHING, 0},
+        {{100, 110}, 100, dab::FrameSpacingStatus::MATCH, dab::ValidatorState::TRACKING, 5},
+        {{250, 260}, 150, dab::FrameSpacingStatus::MISMATCH, dab::ValidatorState::CONFIRMING, 0},
+        {{350, 360}, 100, dab::FrameSpacingStatus::MATCH, dab::ValidatorState::CONFIRMING, 1}};
+    std::ostringstream output;
+    dab::print_iq_summary(output, summary);
+    CHECK(output.str() ==
+          "Complex samples: 0\nDuration: 0.000 s\nNull symbol candidates: 4\n"
+          "start_sample,end_sample,duration_samples,spacing_samples,spacing_status,state,"
+          "consecutive_matches\n"
+          "0,10,10,,FIRST_CANDIDATE,SEARCHING,0\n"
+          "100,110,10,100,MATCH,TRACKING,5\n"
+          "250,260,10,150,MISMATCH,CONFIRMING,0\n"
+          "350,360,10,100,MATCH,CONFIRMING,1\n");
 }
