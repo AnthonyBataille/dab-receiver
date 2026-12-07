@@ -68,14 +68,14 @@ int main(int argc, char* argv[]) {
                   << "Format: raw unsigned 8-bit interleaved I/Q (one complex sample per pair)\n"
                   << "Sample rate: " << sample_rate << " complex samples/s\n";
 
-        dab::IqFileReader reader(input_path);
-        std::unique_ptr<dab::PendingCsv> power_csv, spectrum_csv;
+        dab::iq::IqFileReader reader(input_path);
+        std::unique_ptr<dab::csv::PendingCsv> power_csv, spectrum_csv;
 
         if (power_path) {
-            power_csv = std::make_unique<dab::PendingCsv>(*power_path);
+            power_csv = std::make_unique<dab::csv::PendingCsv>(*power_path);
         }
         if (spectrum_path) {
-            spectrum_csv = std::make_unique<dab::PendingCsv>(*spectrum_path);
+            spectrum_csv = std::make_unique<dab::csv::PendingCsv>(*spectrum_path);
         }
         for (const auto& path : {power_path, spectrum_path}) {
             if (path && std::filesystem::exists(input_path) && std::filesystem::exists(*path) &&
@@ -90,17 +90,17 @@ int main(int argc, char* argv[]) {
               std::filesystem::equivalent(*power_path, *spectrum_path)))) {
             throw std::invalid_argument("Power and spectrum CSV destinations must differ");
         }
-        std::optional<dab::IqDiagnostics> diagnostics;
+        std::optional<dab::diagnostics::IqDiagnostics> diagnostics;
         if (power_csv || spectrum_csv) {
             diagnostics.emplace(sample_rate, power_csv ? &power_csv->stream() : nullptr,
                                 spectrum_csv ? &spectrum_csv->stream() : nullptr);
         }
-        const auto summary =
-            dab::run_offline_iq(reader, sample_rate, diagnostics ? &*diagnostics : nullptr);
+        const auto summary = dab::offline::run_offline_iq(reader, sample_rate,
+                                                          diagnostics ? &*diagnostics : nullptr);
         if (power_csv || spectrum_csv) {
-            dab::publish_iq_diagnostics(power_csv.get(), spectrum_csv.get());
+            dab::csv::publish_iq_diagnostics(power_csv.get(), spectrum_csv.get());
         }
-        dab::print_iq_summary(std::cout, summary);
+        dab::cli::print_iq_summary(std::cout, summary);
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "Error: " << error.what() << '\n';

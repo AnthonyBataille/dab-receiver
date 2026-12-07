@@ -7,10 +7,10 @@
 #include <limits>
 #include <stdexcept>
 
-using dab::FramePeriodicityValidator;
-using dab::FramePeriodicityValidatorParams;
-using dab::FrameSpacingStatus;
-using dab::ValidatorState;
+using dab::sync::FramePeriodicityValidator;
+using dab::sync::FramePeriodicityValidatorParams;
+using dab::sync::FrameSpacingStatus;
+using dab::sync::ValidatorState;
 
 TEST_CASE("validator rejects invalid parameters", "[frame-periodicity-validator]") {
     const auto params = GENERATE(
@@ -100,9 +100,10 @@ TEST_CASE("mismatch restarts confirmation from the current candidate",
 
 TEST_CASE("invalid intervals leave state and previous candidate unchanged",
           "[frame-periodicity-validator]") {
-    const auto invalid = GENERATE(dab::NullSymbolInterval{30, 30}, dab::NullSymbolInterval{40, 39},
-                                  dab::NullSymbolInterval{19, 25}, dab::NullSymbolInterval{5, 6},
-                                  dab::NullSymbolInterval{10, 20});
+    const auto invalid =
+        GENERATE(dab::sync::NullSymbolInterval{30, 30}, dab::sync::NullSymbolInterval{40, 39},
+                 dab::sync::NullSymbolInterval{19, 25}, dab::sync::NullSymbolInterval{5, 6},
+                 dab::sync::NullSymbolInterval{10, 20});
     const auto required = GENERATE(std::size_t{1}, std::size_t{2});
     FramePeriodicityValidator validator({10, 0, required});
     (void)validator.consume({0, 10});

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`dab::NullSymbolDetector` finds low-power intervals in continuous
+`dab::sync::NullSymbolDetector` finds low-power intervals in continuous
 `std::complex<float>` IQ input at 2.048 MS/s. It smooths sample power, compares
 it with a signal-power reference, and accepts intervals of suitable duration.
 
@@ -17,7 +17,7 @@ and keep it across input blocks. For each sample, call these methods once,
 in this order:
 
 ```cpp
-dab::NullSymbolDetector detector; // Experimental defaults.
+dab::sync::NullSymbolDetector detector; // Experimental defaults.
 
 for (const auto sample : block) {
     detector.add_power(sample);
@@ -32,19 +32,19 @@ for (const auto sample : block) {
 Intervals use zero-based 64-bit absolute indices: `[start, end)`, with duration
 `end - start`. An incomplete candidate at EOF produces no interval.
 
-The offline runner stores accepted intervals in `IqSummary::null_symbols`.
-`print_iq_summary` lists them after the recording summary, with start, end,
+The offline runner stores accepted intervals in `dab::offline::IqSummary::null_symbols`.
+`dab::cli::print_iq_summary` lists them after the recording summary, with start, end,
 duration, and start-to-start spacing in samples. The first spacing is empty;
 the list is omitted when there are no accepted candidates.
 
 For optional rejection diagnostics, pass a pointer to
-`std::optional<dab::RejectedCandidateInfo>`. The output is cleared on every
+`std::optional<dab::sync::RejectedCandidateInfo>`. The output is cleared on every
 call and filled only for a rejection on that sample. The caller owns any history.
 
 ## Configuration
 
-Pass `NullSymbolDetectorParams` to the constructor. It validates and stores a
-copy. Defaults are experimental:
+Pass `dab::sync::NullSymbolDetectorParams` to the constructor. It validates and stores
+a copy. Defaults are experimental:
 
 | Parameter | Default |
 | --- | ---: |

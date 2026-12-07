@@ -7,7 +7,7 @@
 #include <iosfwd>
 #include <span>
 
-namespace dab {
+namespace dab::diagnostics {
 
 // Streaming CSV sink. State and summation order are independent of reader blocks.
 class IqDiagnostics {
@@ -31,4 +31,4 @@ class IqDiagnostics {
     std::size_t spectrum_count_ = 0;
 };
 
-} // namespace dab
+} // namespace dab::diagnostics

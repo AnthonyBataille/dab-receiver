@@ -6,7 +6,7 @@
 #include <optional>
 #include <vector>
 
-namespace dab {
+namespace dab::sync {
 // Experimental starting values for 2.048 MS/s input, not capture-validated tuning.
 // Reference update rate is per sample; thresholds are linear power/reference ratios.
 struct NullSymbolDetectorParams {
@@ -75,4 +75,4 @@ class NullSymbolDetector {
     bool recovering_;
     std::size_t recovery_signal_samples_;
 };
-} // namespace dab
+} // namespace dab::sync

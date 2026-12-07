@@ -7,13 +7,17 @@
 #include <numbers>
 #include <stdexcept>
 
-namespace dab {
+namespace dab::diagnostics {
+
+namespace {
 
 void check_output(const std::ostream& output) {
     if (!output) {
         throw std::runtime_error("Error writing diagnostic CSV");
     }
 }
+
+} // namespace
 
 void IqDiagnostics::initialize_() {
     if (sample_rate_ == 0) {
@@ -96,4 +100,4 @@ void IqDiagnostics::finish() {
     }
 }
 
-} // namespace dab
+} // namespace dab::diagnostics

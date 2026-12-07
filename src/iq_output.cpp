@@ -11,7 +11,7 @@
 #include <string>
 #include <system_error>
 
-namespace dab {
+namespace dab::csv {
 
 PendingCsv::PendingCsv(const std::filesystem::path& destination) {
     if (destination.empty()) {
@@ -126,33 +126,37 @@ void publish_iq_diagnostics(PendingCsv* power_csv, PendingCsv* spectrum_csv) {
     }
 }
 
+} // namespace dab::csv
+
+namespace dab::cli {
+
 namespace {
-const char* spacing_status_name(FrameSpacingStatus status) {
+const char* spacing_status_name(sync::FrameSpacingStatus status) {
     switch (status) {
-    case FrameSpacingStatus::FIRST_CANDIDATE:
+    case sync::FrameSpacingStatus::FIRST_CANDIDATE:
         return "FIRST_CANDIDATE";
-    case FrameSpacingStatus::MATCH:
+    case sync::FrameSpacingStatus::MATCH:
         return "MATCH";
-    case FrameSpacingStatus::MISMATCH:
+    case sync::FrameSpacingStatus::MISMATCH:
         return "MISMATCH";
     }
     return "UNKNOWN";
 }
 
-const char* validator_state_name(ValidatorState state) {
+const char* validator_state_name(sync::ValidatorState state) {
     switch (state) {
-    case ValidatorState::SEARCHING:
+    case sync::ValidatorState::SEARCHING:
         return "SEARCHING";
-    case ValidatorState::CONFIRMING:
+    case sync::ValidatorState::CONFIRMING:
         return "CONFIRMING";
-    case ValidatorState::TRACKING:
+    case sync::ValidatorState::TRACKING:
         return "TRACKING";
     }
     return "UNKNOWN";
 }
 } // namespace
 
-void print_iq_summary(std::ostream& output, const IqSummary& summary) {
+void print_iq_summary(std::ostream& output, const offline::IqSummary& summary) {
     output << "Complex samples: " << summary.num_complex_samples << '\n'
            << "Duration: " << std::fixed << std::setprecision(3) << summary.duration_seconds
            << " s\n";
@@ -185,4 +189,4 @@ void print_iq_summary(std::ostream& output, const IqSummary& summary) {
     }
 }
 
-} // namespace dab
+} // namespace dab::cli
