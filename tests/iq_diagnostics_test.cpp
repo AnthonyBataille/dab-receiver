@@ -38,20 +38,20 @@ void export_diagnostics(const std::filesystem::path& input, std::uint64_t sample
                         std::ostream& summary,
                         const std::optional<std::filesystem::path>& power_path = {},
                         const std::optional<std::filesystem::path>& spectrum_path = {},
-                        std::size_t capacity = dab::IqFileReader::default_block_capacity) {
-    dab::IqFileReader reader(input, capacity);
-    std::unique_ptr<dab::PendingCsv> power, spectrum;
+                        std::size_t capacity = dab::iq::IqFileReader::default_block_capacity) {
+    dab::iq::IqFileReader reader(input, capacity);
+    std::unique_ptr<dab::csv::PendingCsv> power, spectrum;
     if (power_path) {
-        power = std::make_unique<dab::PendingCsv>(*power_path);
+        power = std::make_unique<dab::csv::PendingCsv>(*power_path);
     }
     if (spectrum_path) {
-        spectrum = std::make_unique<dab::PendingCsv>(*spectrum_path);
+        spectrum = std::make_unique<dab::csv::PendingCsv>(*spectrum_path);
     }
-    dab::IqDiagnostics diagnostics(sample_rate, power ? &power->stream() : nullptr,
-                                   spectrum ? &spectrum->stream() : nullptr);
-    const auto result = dab::run_offline_iq(reader, sample_rate, &diagnostics);
-    dab::publish_iq_diagnostics(power.get(), spectrum.get());
-    dab::print_iq_summary(summary, result);
+    dab::diagnostics::IqDiagnostics diagnostics(sample_rate, power ? &power->stream() : nullptr,
+                                                spectrum ? &spectrum->stream() : nullptr);
+    const auto result = dab::offline::run_offline_iq(reader, sample_rate, &diagnostics);
+    dab::csv::publish_iq_diagnostics(power.get(), spectrum.get());
+    dab::cli::print_iq_summary(summary, result);
 }
 
 struct Fixture {
@@ -151,12 +151,12 @@ TEST_CASE("power windows and sample-index time are independent of reader capacit
     const Fixture fixture(bytes);
     for (const std::size_t capacity : {1, 7, 511, 512, 513, 4096}) {
         std::ostringstream power, summary;
-        dab::IqDiagnostics diagnostics(1000, &power, nullptr);
-        dab::IqFileReader reader(fixture.input, capacity);
-        const auto result = dab::run_offline_iq(reader, 1000, &diagnostics);
+        dab::diagnostics::IqDiagnostics diagnostics(1000, &power, nullptr);
+        dab::iq::IqFileReader reader(fixture.input, capacity);
+        const auto result = dab::offline::run_offline_iq(reader, 1000, &diagnostics);
         CHECK(result.num_complex_samples == 515);
         CHECK(result.duration_seconds == Catch::Approx(0.515));
-        dab::print_iq_summary(summary, result);
+        dab::cli::print_iq_summary(summary, result);
         CHECK(summary.str() == "Complex samples: 515\nDuration: 0.515 s\n");
         CHECK(reader.read_next().empty());
         const auto data = rows(power.str());
@@ -222,7 +222,7 @@ TEST_CASE("rectangular DFT has the correct sign shift and normalized tone power"
             }
         }
         std::ostringstream spectrum;
-        dab::IqDiagnostics diagnostics(2'048'000, nullptr, &spectrum);
+        dab::diagnostics::IqDiagnostics diagnostics(2'048'000, nullptr, &spectrum);
         diagnostics.consume(std::span(samples).first(13));
         diagnostics.consume(std::span(samples).subspan(13));
         // Later samples must not alter the initial spectrum.
@@ -299,18 +299,19 @@ TEST_CASE("CSV stream write failures are reported", "[diagnostics][error]") {
     LimitedBuffer buffer(100);
     std::ostream failing(&buffer);
     SECTION("power data write") {
-        dab::IqDiagnostics diagnostics(1000, &failing, nullptr);
+        dab::diagnostics::IqDiagnostics diagnostics(1000, &failing, nullptr);
         CHECK_THROWS_AS(diagnostics.consume(std::vector<std::complex<float>>(4096, {1, 0})),
                         std::runtime_error);
     }
     SECTION("spectrum data write") {
-        dab::IqDiagnostics diagnostics(1000, nullptr, &failing);
+        dab::diagnostics::IqDiagnostics diagnostics(1000, nullptr, &failing);
         diagnostics.consume(std::vector<std::complex<float>>(2048, {0, 0}));
         CHECK_THROWS_AS(diagnostics.finish(), std::runtime_error);
     }
     SECTION("header write") {
         failing.setstate(std::ios::badbit);
-        CHECK_THROWS_AS(dab::IqDiagnostics(1000, &failing, nullptr), std::runtime_error);
+        CHECK_THROWS_AS(dab::diagnostics::IqDiagnostics(1000, &failing, nullptr),
+                        std::runtime_error);
     }
 }
 
@@ -323,23 +324,23 @@ TEST_CASE("IQ summary counts a short recording and formats fractional duration",
 
 TEST_CASE("offline runner rejects zero sample rate", "[iq][error]") {
     const Fixture input({0, 128});
-    dab::IqFileReader reader(input.input);
-    dab::IqDiagnostics diagnostics(1000, nullptr, nullptr);
-    CHECK_THROWS_AS(dab::run_offline_iq(reader, 0, &diagnostics), std::invalid_argument);
+    dab::iq::IqFileReader reader(input.input);
+    dab::diagnostics::IqDiagnostics diagnostics(1000, nullptr, nullptr);
+    CHECK_THROWS_AS(dab::offline::run_offline_iq(reader, 0, &diagnostics), std::invalid_argument);
     CHECK(reader.read_next().size() == 1);
 }
 
 TEST_CASE("summary output failures are reported", "[iq][error]") {
     std::ostringstream output;
     output.setstate(std::ios::badbit);
-    CHECK_THROWS_AS(dab::print_iq_summary(output, {3, 0.003}), std::runtime_error);
+    CHECK_THROWS_AS(dab::cli::print_iq_summary(output, {3, 0.003}), std::runtime_error);
 }
 
 TEST_CASE("IQ summary prints candidate indices durations and start spacing", "[iq]") {
-    const dab::IqSummary summary{
+    const dab::offline::IqSummary summary{
         4295167000, 2097.249, {{4294967296, 4294969952}, {4295163904, 4295166554}}};
     std::ostringstream output;
-    dab::print_iq_summary(output, summary);
+    dab::cli::print_iq_summary(output, summary);
     CHECK(output.str() == "Complex samples: 4295167000\nDuration: 2097.249 s\n"
                           "Null symbol candidates: 2\n"
                           "start_sample,end_sample,duration_samples,spacing_samples,spacing_status,"
@@ -350,8 +351,8 @@ TEST_CASE("IQ summary prints candidate indices durations and start spacing", "[i
 
 TEST_CASE("offline summary does not require diagnostics", "[iq]") {
     const Fixture input({0, 128, 255, 0, 128, 255});
-    dab::IqFileReader reader(input.input, 1);
-    const auto summary = dab::run_offline_iq(reader, 2);
+    dab::iq::IqFileReader reader(input.input, 1);
+    const auto summary = dab::offline::run_offline_iq(reader, 2);
     CHECK(summary.num_complex_samples == 3);
     CHECK(summary.duration_seconds == 1.5);
     CHECK(reader.read_next().empty());
@@ -378,10 +379,10 @@ TEST_CASE("offline runner validates null spacing across blocks at the input samp
         }
         const Fixture fixture(bytes);
         // One sample per read and larger blocks must produce identical results.
-        std::vector<dab::FramePeriodicityResult> baseline;
+        std::vector<dab::sync::FramePeriodicityResult> baseline;
         for (const std::size_t capacity : {std::size_t{1}, std::size_t{4096}}) {
-            dab::IqFileReader reader(fixture.input, capacity);
-            const auto summary = dab::run_offline_iq(reader, sample_rate);
+            dab::iq::IqFileReader reader(fixture.input, capacity);
+            const auto summary = dab::offline::run_offline_iq(reader, sample_rate);
             REQUIRE(summary.null_symbols.size() == 6);
             REQUIRE(summary.period_results.size() == 6);
             for (std::size_t i = 0; i < summary.period_results.size(); ++i) {
@@ -391,13 +392,13 @@ TEST_CASE("offline runner validates null spacing across blocks at the input samp
                 CHECK(result.consecutive_matches == i);
                 if (i == 0) {
                     CHECK_FALSE(result.spacing_samples);
-                    CHECK(result.spacing_status == dab::FrameSpacingStatus::FIRST_CANDIDATE);
+                    CHECK(result.spacing_status == dab::sync::FrameSpacingStatus::FIRST_CANDIDATE);
                 } else {
                     CHECK(result.spacing_samples == period);
-                    CHECK(result.spacing_status == dab::FrameSpacingStatus::MATCH);
+                    CHECK(result.spacing_status == dab::sync::FrameSpacingStatus::MATCH);
                 }
-                CHECK(result.state ==
-                      (i == 5 ? dab::ValidatorState::TRACKING : dab::ValidatorState::CONFIRMING));
+                CHECK(result.state == (i == 5 ? dab::sync::ValidatorState::TRACKING
+                                              : dab::sync::ValidatorState::CONFIRMING));
                 if (!baseline.empty()) {
                     CHECK(result.candidate.start == baseline[i].candidate.start);
                     CHECK(result.candidate.end == baseline[i].candidate.end);
@@ -416,16 +417,16 @@ TEST_CASE("offline acquisition stays confirming with fewer than six nulls",
     for (std::size_t count = 1; count <= starts.size(); ++count) {
         CAPTURE(count);
         const Fixture fixture(periodicity_iq(std::span(starts).first(count)));
-        dab::IqFileReader reader(fixture.input, 127);
-        const auto summary = dab::run_offline_iq(reader, 256000);
+        dab::iq::IqFileReader reader(fixture.input, 127);
+        const auto summary = dab::offline::run_offline_iq(reader, 256000);
         REQUIRE(summary.null_symbols.size() == count);
         REQUIRE(summary.period_results.size() == count);
         for (std::size_t i = 0; i < count; ++i) {
             const auto& result = summary.period_results[i];
-            CHECK(result.state == dab::ValidatorState::CONFIRMING);
+            CHECK(result.state == dab::sync::ValidatorState::CONFIRMING);
             CHECK(result.consecutive_matches == i);
-            CHECK(result.spacing_status == (i == 0 ? dab::FrameSpacingStatus::FIRST_CANDIDATE
-                                                   : dab::FrameSpacingStatus::MATCH));
+            CHECK(result.spacing_status == (i == 0 ? dab::sync::FrameSpacingStatus::FIRST_CANDIDATE
+                                                   : dab::sync::FrameSpacingStatus::MATCH));
         }
     }
 }
@@ -437,23 +438,23 @@ TEST_CASE("offline acquisition loses tracking on wrong spacing and reacquires",
     const std::array<std::size_t, 12> starts{1024,   25600,  50176,  74752,  99328,  123904,
                                              148980, 173556, 198132, 222708, 247284, 271860};
     const Fixture fixture(periodicity_iq(starts));
-    dab::IqFileReader reader(fixture.input, 127);
-    const auto summary = dab::run_offline_iq(reader, 256000);
+    dab::iq::IqFileReader reader(fixture.input, 127);
+    const auto summary = dab::offline::run_offline_iq(reader, 256000);
     REQUIRE(summary.null_symbols.size() == starts.size());
     REQUIRE(summary.period_results.size() == starts.size());
-    CHECK(summary.period_results[5].state == dab::ValidatorState::TRACKING);
+    CHECK(summary.period_results[5].state == dab::sync::ValidatorState::TRACKING);
     const auto& mismatch = summary.period_results[6];
     CHECK(mismatch.spacing_samples == 25076);
-    CHECK(mismatch.spacing_status == dab::FrameSpacingStatus::MISMATCH);
+    CHECK(mismatch.spacing_status == dab::sync::FrameSpacingStatus::MISMATCH);
     CHECK(mismatch.consecutive_matches == 0);
-    CHECK(mismatch.state == dab::ValidatorState::CONFIRMING);
+    CHECK(mismatch.state == dab::sync::ValidatorState::CONFIRMING);
     for (std::size_t i = 7; i < starts.size(); ++i) {
         const auto& result = summary.period_results[i];
         CHECK(result.spacing_samples == 24576);
-        CHECK(result.spacing_status == dab::FrameSpacingStatus::MATCH);
+        CHECK(result.spacing_status == dab::sync::FrameSpacingStatus::MATCH);
         CHECK(result.consecutive_matches == i - 6);
-        CHECK(result.state ==
-              (i == 11 ? dab::ValidatorState::TRACKING : dab::ValidatorState::CONFIRMING));
+        CHECK(result.state == (i == 11 ? dab::sync::ValidatorState::TRACKING
+                                       : dab::sync::ValidatorState::CONFIRMING));
     }
 }
 
@@ -465,13 +466,13 @@ TEST_CASE("offline constant power and zero input produce no periodicity results"
         std::fill(bytes.begin(), bytes.end(), static_cast<unsigned char>(128));
     }
     const Fixture fixture(bytes);
-    dab::IqFileReader reader(fixture.input, 127);
-    const auto summary = dab::run_offline_iq(reader, 256000);
+    dab::iq::IqFileReader reader(fixture.input, 127);
+    const auto summary = dab::offline::run_offline_iq(reader, 256000);
     CHECK(summary.num_complex_samples == bytes.size() / 2);
     CHECK(summary.null_symbols.empty());
     CHECK(summary.period_results.empty());
     std::ostringstream output;
-    dab::print_iq_summary(output, summary);
+    dab::cli::print_iq_summary(output, summary);
     CHECK(output.str() == "Complex samples: 4096\nDuration: 0.016 s\n");
 }
 
@@ -479,12 +480,12 @@ TEST_CASE("offline null spacing output agrees with the detected summary",
           "[iq][frame-periodicity-validator]") {
     const std::array<std::size_t, 6> starts{1024, 25600, 50176, 74752, 99328, 123904};
     const Fixture fixture(periodicity_iq(starts));
-    dab::IqFileReader reader(fixture.input, 127);
-    const auto summary = dab::run_offline_iq(reader, 256000);
+    dab::iq::IqFileReader reader(fixture.input, 127);
+    const auto summary = dab::offline::run_offline_iq(reader, 256000);
     REQUIRE(summary.null_symbols.size() == starts.size());
     REQUIRE(summary.period_results.size() == starts.size());
     std::ostringstream output;
-    dab::print_iq_summary(output, summary);
+    dab::cli::print_iq_summary(output, summary);
     std::istringstream lines(output.str());
     std::string line;
     REQUIRE(static_cast<bool>(std::getline(lines, line)));
@@ -516,15 +517,30 @@ TEST_CASE("offline null spacing output agrees with the detected summary",
 }
 
 TEST_CASE("periodicity output shows mismatch and acquisition states", "[iq]") {
-    dab::IqSummary summary{};
+    dab::offline::IqSummary summary{};
     summary.null_symbols = {{0, 10}, {100, 110}, {250, 260}, {350, 360}};
-    summary.period_results = {
-        {{0, 10}, {}, dab::FrameSpacingStatus::FIRST_CANDIDATE, dab::ValidatorState::SEARCHING, 0},
-        {{100, 110}, 100, dab::FrameSpacingStatus::MATCH, dab::ValidatorState::TRACKING, 5},
-        {{250, 260}, 150, dab::FrameSpacingStatus::MISMATCH, dab::ValidatorState::CONFIRMING, 0},
-        {{350, 360}, 100, dab::FrameSpacingStatus::MATCH, dab::ValidatorState::CONFIRMING, 1}};
+    summary.period_results = {{{0, 10},
+                               {},
+                               dab::sync::FrameSpacingStatus::FIRST_CANDIDATE,
+                               dab::sync::ValidatorState::SEARCHING,
+                               0},
+                              {{100, 110},
+                               100,
+                               dab::sync::FrameSpacingStatus::MATCH,
+                               dab::sync::ValidatorState::TRACKING,
+                               5},
+                              {{250, 260},
+                               150,
+                               dab::sync::FrameSpacingStatus::MISMATCH,
+                               dab::sync::ValidatorState::CONFIRMING,
+                               0},
+                              {{350, 360},
+                               100,
+                               dab::sync::FrameSpacingStatus::MATCH,
+                               dab::sync::ValidatorState::CONFIRMING,
+                               1}};
     std::ostringstream output;
-    dab::print_iq_summary(output, summary);
+    dab::cli::print_iq_summary(output, summary);
     CHECK(output.str() ==
           "Complex samples: 0\nDuration: 0.000 s\nNull symbol candidates: 4\n"
           "start_sample,end_sample,duration_samples,spacing_samples,spacing_status,state,"

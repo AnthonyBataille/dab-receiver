@@ -60,15 +60,21 @@ three validator fields empty. Tracking indicates tentative frame periodicity.
 
 ## Implementation details
 
-- **Reader:** `IqFileReader` converts bytes with `(byte - 128) / 128` into
-  `std::complex<float>`, with I as real and Q as imaginary. It reads in blocks
-  and rejects an unmatched final byte.
-- **Runner:** `run_offline_iq` owns the processing loop and returns `IqSummary`.
-  Optional `IqDiagnostics` collects power and spectrum data in the same pass.
-- **Diagnostics:** power windows and spectrum collection are independent of
+- **Reader**
+  `dab::iq::IqFileReader` converts bytes with `(byte - 128) / 128` into
+  `std::complex<float>`, with I as real and Q as imaginary. It reads in
+  blocks and rejects an unmatched final byte.
+- **Runner**
+  `dab::offline::run_offline_iq` owns the processing loop and returns
+  `dab::offline::IqSummary`. Optional `dab::diagnostics::IqDiagnostics`
+  collects power and spectrum data in the same pass.
+- **Diagnostics**
+  Power windows and spectrum collection are independent of
   reader block boundaries. The spectrum uses a direct DFT for diagnostics.
-- **Output:** `iq_output` formats summaries and publishes CSVs. Existing CSVs
-  are restored if publication fails during normal execution.
+- **Output**
+  `dab::cli::print_iq_summary` formats the console summary.
+  `dab::csv::publish_iq_diagnostics` publishes the CSVs and restores existing
+  files if publication fails during normal execution.
 
 Source: `src/iq_file_reader.hpp/.cpp`, `src/offline_iq_runner.hpp/.cpp`,
 `src/iq_diagnostics.hpp/.cpp`, and `src/iq_output.hpp/.cpp`.

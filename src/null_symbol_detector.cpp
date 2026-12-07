@@ -6,7 +6,7 @@
 #include <vector>
 #include <stdexcept>
 
-namespace dab {
+namespace dab::sync {
 namespace {
 NullSymbolDetectorParams validate_params(NullSymbolDetectorParams params) {
     if (params.window_length == 0) {
@@ -150,4 +150,4 @@ NullSymbolDetector::update_candidate_state(std::optional<RejectedCandidateInfo>*
     }
     return interval;
 }
-} // namespace dab
+} // namespace dab::sync

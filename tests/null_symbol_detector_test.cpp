@@ -10,20 +10,20 @@
 #include <stdexcept>
 #include <type_traits>
 
-static_assert(std::is_same_v<decltype(dab::NullSymbolInterval::start), std::uint64_t>);
-static_assert(std::is_same_v<decltype(dab::NullSymbolInterval::end), std::uint64_t>);
+static_assert(std::is_same_v<decltype(dab::sync::NullSymbolInterval::start), std::uint64_t>);
+static_assert(std::is_same_v<decltype(dab::sync::NullSymbolInterval::end), std::uint64_t>);
 
 namespace {
 struct DetectorFixture {
-    dab::NullSymbolDetector detector;
-    std::vector<dab::RejectedCandidateInfo> rejected;
-    std::vector<dab::NullSymbolInterval> accepted;
+    dab::sync::NullSymbolDetector detector;
+    std::vector<dab::sync::RejectedCandidateInfo> rejected;
+    std::vector<dab::sync::NullSymbolInterval> accepted;
 
-    explicit DetectorFixture(dab::NullSymbolDetectorParams params = {}) : detector(params) {}
+    explicit DetectorFixture(dab::sync::NullSymbolDetectorParams params = {}) : detector(params) {}
 
     void feed(std::complex<float> sample, std::size_t count = 1) {
         for (std::size_t n = 0; n < count; ++n) {
-            std::optional<dab::RejectedCandidateInfo> rejection;
+            std::optional<dab::sync::RejectedCandidateInfo> rejection;
             detector.add_power(sample);
             if (const auto event = detector.update_candidate_state(&rejection)) {
                 accepted.push_back(*event);
@@ -53,9 +53,9 @@ struct DetectorFixture {
 TEST_CASE("rejection output is cleared and describes only the current call",
           "[null-symbol-detector]") {
     // Direct calls intentionally bypass the fixture to test the output-pointer contract.
-    dab::NullSymbolDetector detector({1, 1.0, 0.1, 0.2, 2, 3});
-    std::optional<dab::RejectedCandidateInfo> rejection =
-        dab::RejectedCandidateInfo{99, 100, dab::CandidateRejectionReason::TOO_LONG};
+    dab::sync::NullSymbolDetector detector({1, 1.0, 0.1, 0.2, 2, 3});
+    std::optional<dab::sync::RejectedCandidateInfo> rejection =
+        dab::sync::RejectedCandidateInfo{99, 100, dab::sync::CandidateRejectionReason::TOO_LONG};
     const auto feed = [&](float amplitude) {
         detector.add_power({amplitude, 0.0F});
         const auto event = detector.update_candidate_state(&rejection);
@@ -65,8 +65,9 @@ TEST_CASE("rejection output is cleared and describes only the current call",
     SECTION("before input and during warmup") {
         CHECK_FALSE(detector.update_candidate_state(&rejection));
         CHECK_FALSE(rejection);
-        rejection = dab::RejectedCandidateInfo{99, 100, dab::CandidateRejectionReason::TOO_SHORT};
-        dab::NullSymbolDetector warming({4, 1.0, 0.1, 0.2, 2, 3});
+        rejection = dab::sync::RejectedCandidateInfo{
+            99, 100, dab::sync::CandidateRejectionReason::TOO_SHORT};
+        dab::sync::NullSymbolDetector warming({4, 1.0, 0.1, 0.2, 2, 3});
         warming.add_power({1.0F, 0.0F});
         CHECK_FALSE(warming.update_candidate_state(&rejection));
         CHECK_FALSE(rejection);
@@ -78,11 +79,12 @@ TEST_CASE("rejection output is cleared and describes only the current call",
         REQUIRE(rejection);
         CHECK(rejection->start == 1);
         CHECK(rejection->end == 2);
-        CHECK(rejection->reject_reason == dab::CandidateRejectionReason::TOO_SHORT);
+        CHECK(rejection->reject_reason == dab::sync::CandidateRejectionReason::TOO_SHORT);
         REQUIRE_FALSE(feed(0.0F));
         CHECK_FALSE(rejection);
         REQUIRE_FALSE(feed(0.0F));
-        rejection = dab::RejectedCandidateInfo{99, 100, dab::CandidateRejectionReason::TOO_LONG};
+        rejection = dab::sync::RejectedCandidateInfo{99, 100,
+                                                     dab::sync::CandidateRejectionReason::TOO_LONG};
         const auto accepted = feed(1.0F);
         REQUIRE(accepted);
         CHECK(accepted->start == 3);
@@ -97,7 +99,7 @@ TEST_CASE("rejection output is cleared and describes only the current call",
         REQUIRE(rejection);
         CHECK(rejection->start == 1);
         CHECK(rejection->end == 4);
-        CHECK(rejection->reject_reason == dab::CandidateRejectionReason::TOO_LONG);
+        CHECK(rejection->reject_reason == dab::sync::CandidateRejectionReason::TOO_LONG);
         REQUIRE_FALSE(feed(0.0F));
         CHECK_FALSE(rejection);
         REQUIRE_FALSE(feed(0.1F));
@@ -108,10 +110,10 @@ TEST_CASE("rejection output is cleared and describes only the current call",
 TEST_CASE("omitted or null rejection output does not change detection or recovery",
           "[null-symbol-detector]") {
     const bool explicit_null = GENERATE(false, true);
-    dab::NullSymbolDetector detector({1, 1.0, 0.1, 0.2, 2, 3});
+    dab::sync::NullSymbolDetector detector({1, 1.0, 0.1, 0.2, 2, 3});
     // Short rejection, long rejection, weaker-signal recovery, then acceptance.
     const float amplitudes[] = {1.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.1F, 0.0F, 0.0F, 0.1F};
-    std::vector<dab::NullSymbolInterval> accepted;
+    std::vector<dab::sync::NullSymbolInterval> accepted;
     for (const float amplitude : amplitudes) {
         detector.add_power({amplitude, 0.0F});
         const auto interval = explicit_null ? detector.update_candidate_state(nullptr)
@@ -187,13 +189,13 @@ TEST_CASE("zero and short startup input emit no intervals", "[null-symbol-detect
 }
 
 TEST_CASE("null detector validates configuration at construction", "[null-symbol-detector]") {
-    CHECK_NOTHROW(dab::NullSymbolDetector{});
-    dab::NullSymbolDetectorParams params;
+    CHECK_NOTHROW(dab::sync::NullSymbolDetector{});
+    dab::sync::NullSymbolDetectorParams params;
     SECTION("valid duration bounds") {
         params.min_candidate_duration = 3;
         params.max_candidate_duration =
             GENERATE(std::uint64_t{3}, std::uint64_t{4}, std::numeric_limits<std::uint64_t>::max());
-        CHECK_NOTHROW(dab::NullSymbolDetector{params});
+        CHECK_NOTHROW(dab::sync::NullSymbolDetector{params});
         return;
     }
     SECTION("zero window") {
@@ -240,7 +242,7 @@ TEST_CASE("null detector validates configuration at construction", "[null-symbol
     SECTION("invalid finite rate") {
         params.reference_power_update_rate = GENERATE(-0.1, 0.0, 1.1);
     }
-    CHECK_THROWS_AS(dab::NullSymbolDetector{params}, std::invalid_argument);
+    CHECK_THROWS_AS(dab::sync::NullSymbolDetector{params}, std::invalid_argument);
 }
 
 TEST_CASE("inclusive duration bounds accept endpoints and reject adjacent durations",
@@ -261,9 +263,9 @@ TEST_CASE("inclusive duration bounds accept endpoints and reject adjacent durati
         REQUIRE(fixture.rejected.size() == 1);
         CHECK(fixture.rejected[0].start == 1);
         CHECK(fixture.rejected[0].end == (duration < 2390 ? 2390 : 2923));
-        CHECK(fixture.rejected[0].reject_reason == (duration < 2390
-                                                        ? dab::CandidateRejectionReason::TOO_SHORT
-                                                        : dab::CandidateRejectionReason::TOO_LONG));
+        CHECK(fixture.rejected[0].reject_reason ==
+              (duration < 2390 ? dab::sync::CandidateRejectionReason::TOO_SHORT
+                               : dab::sync::CandidateRejectionReason::TOO_LONG));
     }
 }
 
@@ -277,7 +279,7 @@ TEST_CASE("timeout rejects on the first sample past maximum", "[null-symbol-dete
     CHECK(fixture.rejected[0].start == 1);
     // Timeout diagnostics use the current sample index, not a later exit.
     CHECK(fixture.rejected[0].end == 4);
-    CHECK(fixture.rejected[0].reject_reason == dab::CandidateRejectionReason::TOO_LONG);
+    CHECK(fixture.rejected[0].reject_reason == dab::sync::CandidateRejectionReason::TOO_LONG);
     CHECK(fixture.accepted.empty());
 }
 
@@ -298,12 +300,12 @@ TEST_CASE("silence recovery adapts to weaker signal across input chunks",
     REQUIRE(fixture.rejected.size() == 1);
     CHECK(fixture.rejected[0].start == 2403);
     CHECK(fixture.rejected[0].end == 2415);
-    CHECK(fixture.rejected[0].reject_reason == dab::CandidateRejectionReason::TOO_LONG);
+    CHECK(fixture.rejected[0].reject_reason == dab::sync::CandidateRejectionReason::TOO_LONG);
 }
 
 TEST_CASE("null detector uses its copied configuration and custom duration limits",
           "[null-symbol-detector]") {
-    dab::NullSymbolDetectorParams params{1, 1.0, 0.1, 0.2, 2, 4};
+    dab::sync::NullSymbolDetectorParams params{1, 1.0, 0.1, 0.2, 2, 4};
     DetectorFixture fixture(params);
     params.window_length = 0;
     params.threshold_in = 0.0;
@@ -354,7 +356,7 @@ TEST_CASE("smoothed short dip is rejected once and the following null is accepte
     REQUIRE(fixture.rejected.size() == 1);
     CHECK(fixture.rejected[0].start == 35);
     CHECK(fixture.rejected[0].end == 38);
-    CHECK(fixture.rejected[0].reject_reason == dab::CandidateRejectionReason::TOO_SHORT);
+    CHECK(fixture.rejected[0].reject_reason == dab::sync::CandidateRejectionReason::TOO_SHORT);
     fixture.feed({}, 12);
     fixture.feed({1.0F, 0.0F}, 4);
     REQUIRE(fixture.accepted.size() == 1);

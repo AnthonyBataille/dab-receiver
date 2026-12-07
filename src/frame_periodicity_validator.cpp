@@ -2,7 +2,7 @@
 
 #include <stdexcept>
 
-namespace dab {
+namespace dab::sync {
 namespace {
 FramePeriodicityValidatorParams validate_params(FramePeriodicityValidatorParams params) {
     if (params.expected_frame_period == 0) {
@@ -76,4 +76,4 @@ ValidatorState FramePeriodicityValidator::get_state() const {
 std::size_t FramePeriodicityValidator::get_consecutive_matches() const {
     return consecutive_matches_;
 }
-} // namespace dab
+} // namespace dab::sync

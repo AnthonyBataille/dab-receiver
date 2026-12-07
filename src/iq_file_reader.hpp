@@ -8,7 +8,7 @@
 #include <optional>
 #include <vector>
 
-namespace dab {
+namespace dab::iq {
 
 std::complex<float> convert_iq_pair(std::uint8_t i, std::uint8_t q);
 
@@ -36,4 +36,4 @@ class IqFileReader {
     std::optional<std::uint8_t> pending_i_;
 };
 
-} // namespace dab
+} // namespace dab::iq

@@ -6,7 +6,7 @@
 #include <fstream>
 #include <iosfwd>
 
-namespace dab {
+namespace dab::csv {
 
 // Stage beside the destination so publication stays on the same volume.
 class PendingCsv {
@@ -35,6 +35,10 @@ class PendingCsv {
 
 // Close all outputs before publication; roll back unless all publications succeed.
 void publish_iq_diagnostics(PendingCsv* power_csv, PendingCsv* spectrum_csv);
-void print_iq_summary(std::ostream& output, const IqSummary& summary);
+} // namespace dab::csv
 
-} // namespace dab
+namespace dab::cli {
+
+void print_iq_summary(std::ostream& output, const offline::IqSummary& summary);
+
+} // namespace dab::cli

@@ -9,15 +9,15 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace dab {
+namespace dab::offline {
 
-IqSummary run_offline_iq(IqFileReader& reader, std::uint64_t sample_rate,
-                         IqDiagnostics* diagnostics) {
+IqSummary run_offline_iq(iq::IqFileReader& reader, std::uint64_t sample_rate,
+                         diagnostics::IqDiagnostics* diagnostics) {
     if (sample_rate == 0) {
         throw std::invalid_argument("Sample rate must be positive");
     }
-    NullSymbolDetectorParams params{};
-    FramePeriodicityValidatorParams period_params{};
+    sync::NullSymbolDetectorParams params{};
+    sync::FramePeriodicityValidatorParams period_params{};
     if (sample_rate != 2'048'000) {
         double const sample_rate_scale = static_cast<double>(sample_rate) / 2'048'000.0;
         params.window_length =
@@ -38,8 +38,8 @@ IqSummary run_offline_iq(IqFileReader& reader, std::uint64_t sample_rate,
                 static_cast<double>(period_params.spacing_tolerance) * sample_rate_scale)),
             period_params.expected_frame_period - 1);
     }
-    NullSymbolDetector null_detector(params);
-    FramePeriodicityValidator period_validator(period_params);
+    sync::NullSymbolDetector null_detector(params);
+    sync::FramePeriodicityValidator period_validator(period_params);
     IqSummary summary{};
 
     for (;;) {
@@ -53,10 +53,11 @@ IqSummary run_offline_iq(IqFileReader& reader, std::uint64_t sample_rate,
         }
         for (auto const input_sample : complex_samples) {
             null_detector.add_power(input_sample);
-            std::optional<NullSymbolInterval> interval = null_detector.update_candidate_state();
+            std::optional<sync::NullSymbolInterval> interval =
+                null_detector.update_candidate_state();
             if (interval) {
                 summary.null_symbols.push_back(interval.value());
-                const FramePeriodicityResult period_result =
+                const sync::FramePeriodicityResult period_result =
                     period_validator.consume(interval.value());
                 summary.period_results.push_back(period_result);
             }
@@ -72,4 +73,4 @@ IqSummary run_offline_iq(IqFileReader& reader, std::uint64_t sample_rate,
     return summary;
 }
 
-} // namespace dab
+} // namespace dab::offline

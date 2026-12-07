@@ -3,7 +3,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace dab {
+namespace dab::iq {
 
 std::complex<float> convert_iq_pair(std::uint8_t i, std::uint8_t q) {
     return {(static_cast<float>(i) - 128.0f) / 128.0f, (static_cast<float>(q) - 128.0f) / 128.0f};
@@ -70,4 +70,4 @@ std::vector<std::complex<float>> IqFileReader::read_next() {
     return assemble_next_block();
 }
 
-} // namespace dab
+} // namespace dab::iq

@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <optional>
 
-namespace dab {
+namespace dab::sync {
 
 struct FramePeriodicityValidatorParams {
     // Mode I at 2.048 MS/s: 96 ms = 196608 samples.
@@ -60,4 +60,4 @@ class FramePeriodicityValidator {
     std::size_t consecutive_matches_ = 0;
 };
 
-} // namespace dab
+} // namespace dab::sync
